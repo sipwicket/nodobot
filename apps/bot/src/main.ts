@@ -2,6 +2,7 @@ import "https://deno.land/std@0.224.0/dotenv/load.ts";
 import { Bot, type MiddlewareFn } from "npm:grammy@1.36.0";
 import { redactSecrets } from "@shared/redact.ts";
 import { baseLogger } from "./logger.ts";
+import { formatCrashNotice } from "./crashNotice.ts";
 import type { BotContext } from "./context.ts";
 import { isTransientNetworkError } from "./networkRetry.ts";
 import { tenantResolver } from "./middleware/tenant.ts";
@@ -57,7 +58,7 @@ bot.catch((err) => {
 
   // Transient Telegram blips should not announce a crash in chat.
   if (isTransientNetworkError(raw)) return;
-  ctx.reply("sipchan died lol").catch(() => {});
+  ctx.reply(formatCrashNotice(raw), { parse_mode: "HTML" }).catch(() => {});
 });
 
 // Placeholder connectors (to be replaced later).

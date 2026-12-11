@@ -26,13 +26,30 @@ function decodeHtmlEntities(raw: string): string {
 
 /**
  * Parses the public `/embed` page of a Threads post: post text, author handle and
- * media URLs in post order (profile-picture CDN variants are skipped).
+ * media URLs in post order.
+ *
+ * Only the linked post's media containers are scanned (`MediaContainer` for
+ * images/carousels, `SingleInnerMediaContainer*` for video), so the author avatar
+ * and anything outside the post never end up in the download list.
  */
 export function parseThreadsEmbedHtml(html: string): ThreadsEmbedPost {
-  const start = html.indexOf('class="BodyTextContainer"');
-  const scope = start >= 0 ? html.slice(start) : html;
+  // The earliest of text/media anchors starts the post body; the avatar header sits before it.
+  const anchors = [
+    'class="BodyTextContainer"',
+    'class="MediaContainer"',
+    'class="SingleInnerMediaContainer',
+  ];
+  let start = -1;
+  for (const anchor of anchors) {
+    const index = html.indexOf(anchor);
+    if (index >= 0 && (start < 0 || index < start)) start = index;
+  }
+  // Everything from the post body up to its timestamp; the avatar sits before it,
+  // and anything after it belongs to the page chrome, not the post.
+  const endIndex = html.indexOf('class="PostDateContainer"', start >= 0 ? start : 0);
+  const scope = html.slice(start >= 0 ? start : 0, endIndex >= 0 ? endIndex : undefined);
 
-  const bodyMatch = /class="BodyTextContainer"><span>([\s\S]*?)<\/span>/.exec(scope);
+  const bodyMatch = /class="BodyTextContainer"><span>([\s\S]*?)<\/span>/.exec(html);
   const text = bodyMatch
     ? decodeHtmlEntities(bodyMatch[1].replace(/<[^>]+>/g, ""))
       .replaceAll("\r\n", "\n")
@@ -40,18 +57,33 @@ export function parseThreadsEmbedHtml(html: string): ThreadsEmbedPost {
       .trim()
     : "";
 
-  const altMatch = /alt="([^"]+)"/.exec(html);
+  // The avatar <img> carries the author handle; it is the only img prior to the body anchors.
+  const altMatch = /<img class="img" alt="([^"]+)"/.exec(html) ??
+    /alt="([^"]+)"/.exec(html);
   const username = altMatch ? decodeHtmlEntities(altMatch[1]).trim() : "";
 
   const media: Array<{ url: string; kind: MediaKind }> = [];
+  const seen = new Set<string>();
   for (const match of scope.matchAll(/<img class="img" src="([^"]+)"|<source src="([^"]+)"/g)) {
     const img = match[1];
     const video = match[2];
+    let url: string;
+    let kind: MediaKind;
     if (video) {
-      media.push({ url: decodeHtmlEntities(video), kind: "video" });
+      // Video CDN paths are extensionless (/o1/v/t16/...); skip anything else.
+      if (!video.includes("/o1/v/t16/") && !video.includes(".mp4")) continue;
+      url = decodeHtmlEntities(video);
+      kind = "video";
     } else if (img && /\/t51\.[\d.]+-15\//.test(img)) {
-      media.push({ url: decodeHtmlEntities(img), kind: "image" });
+      // -15 is post media; -19 is a profile picture.
+      url = decodeHtmlEntities(img);
+      kind = "image";
+    } else {
+      continue;
     }
+    if (seen.has(url)) continue;
+    seen.add(url);
+    media.push({ url, kind });
   }
 
   return {
