@@ -21,6 +21,8 @@ function mediaKindForUrl(url: string): MediaKind | null {
   const ext = extensionFromUrl(url);
   if (VIDEO_EXT.has(ext)) return "video";
   if (IMAGE_EXT.has(ext)) return "image";
+  // Video CDN paths are extensionless (e.g. /o1/v/t16/f2/m69/...).
+  if (url.includes("/o1/v/t16/")) return "video";
   if (url.includes(".mp4")) return "video";
   if (
     url.includes(".jpg") ||
