@@ -822,13 +822,19 @@ export class ThreadsPostDownloader {
       );
   }
 
-  async extractPostText(url: string): Promise<string | null> {
+  /** Author handle and post text from the public embed page, when available. */
+  async extractPostInfo(url: string): Promise<{ username?: string; text?: string } | null> {
     try {
       const embed = await fetchThreadsEmbedPost(url, { timeoutMs: this.#requestTimeoutMs });
-      if (embed?.text) return embed.text;
+      return embed ? { username: embed.username, text: embed.text } : null;
     } catch {
-      // Fall through to the legacy extraction paths.
+      return null;
     }
+  }
+
+  async extractPostText(url: string): Promise<string | null> {
+    const info = await this.extractPostInfo(url);
+    if (info?.text) return info.text;
     if (this.#enableBrowserFallback) {
       try {
         const browserText = await this.#extractPostTextFromBrowser(url);

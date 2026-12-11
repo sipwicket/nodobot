@@ -23,6 +23,19 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
+/** Telegram rejects captions over 1024 characters. */
+function truncateCaption(text: string, max = 1024): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
+}
+
+function canonicalThreadsUrl(url: string, username?: string): string {
+  const match = /\/@[A-Za-z0-9_.]+\/post\/([A-Za-z0-9_-]+)/.exec(url) ??
+    /\/t\/([A-Za-z0-9_-]+)/.exec(url);
+  if (match && username) return `https://www.threads.com/@${username}/post/${match[1]}`;
+  return url;
+}
+
 async function inspectDownloadedMedia(path: string) {
   try {
     const stat = await Deno.stat(path);
@@ -120,7 +133,8 @@ export function createThreadsHandler(deps: { linkCache: LinkCachePort }) {
       if (reporter) await reporter(`${generateProgressBar(2, progressTotal)} Preparing to download...`);
       tempDir = await temp.createTempDir("nodobot-threads-");
 
-      const postText = await downloader.extractPostText(url).catch((error) => {
+      const postInfo = await downloader.extractPostInfo(url).catch(() => null);
+      const postText = postInfo?.text ?? await downloader.extractPostText(url).catch((error) => {
         const errMsg = error instanceof Error ? error.message : String(error);
         logger.debug("[threadsHandler] failed to extract Threads post text", { error: errMsg, url });
         return null;
@@ -165,20 +179,32 @@ export function createThreadsHandler(deps: { linkCache: LinkCachePort }) {
 
       const escapedPostText = postText ? escapeHtml(postText) : "";
       const template = tenant.settings.threads.postTemplate;
+      const textInline = template.includes("{text}");
       const renderedCaption = renderTemplate(template, {
         author,
         count: String(downloaded.length),
-        text: escapedPostText,
+        account: postInfo?.username ? `@${escapeHtml(postInfo.username)}` : "",
+        text: textInline ? escapedPostText : "",
+        url: canonicalThreadsUrl(url, postInfo?.username),
       });
-      const caption = escapedPostText && !template.includes("{text}")
-        ? `${renderedCaption}\n\n${escapedPostText}`
-        : renderedCaption;
+      const caption = truncateCaption(
+        textInline || !escapedPostText ? renderedCaption : `${renderedCaption}\n\n${escapedPostText}`,
+      ).trimEnd();
 
       const batchSize = Math.min(tenant.settings.threads.maxMediaGroupSize, 10);
       logger.info("[threadsHandler] sending media groups", {
         mediaCount: downloaded.length,
         batchSize,
       });
+      if (progress) {
+        await ctx.api.deleteMessage(tenant.chatId, progress.message_id).catch((err) => {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          logger.warn("[threadsHandler] failed to delete progress message after upload", {
+            error: errMsg,
+            progressMessageId: progress.message_id,
+          });
+        });
+      }
       for (let i = 0; i < downloaded.length; i += batchSize) {
         const batch = downloaded.slice(i, i + batchSize);
         const batchDiagnostics = diagnostics.slice(i, i + batchSize);
@@ -188,6 +214,20 @@ export function createThreadsHandler(deps: { linkCache: LinkCachePort }) {
           batchLength: batch.length,
           batchDiagnostics,
         });
+        const batchCaption = i === 0 ? caption : undefined;
+        if (batch.length === 1) {
+          // Telegram media groups need 2-10 items; a single item goes as photo/video.
+          const item = batch[0];
+          const file = new InputFile(item.path);
+          await withFloodWaitRetry(async () => {
+            if (item.kind === "video") {
+              await ctx.api.sendVideo(tenant.chatId, file, { caption: batchCaption, parse_mode: "HTML" });
+            } else {
+              await ctx.api.sendPhoto(tenant.chatId, file, { caption: batchCaption, parse_mode: "HTML" });
+            }
+          });
+          continue;
+        }
         try {
           await withFloodWaitRetry(() =>
             ctx.api.sendMediaGroup(
@@ -211,15 +251,6 @@ export function createThreadsHandler(deps: { linkCache: LinkCachePort }) {
           });
           throw error;
         }
-      }
-      if (progress) {
-        await ctx.api.deleteMessage(tenant.chatId, progress.message_id).catch((err) => {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          logger.warn("[threadsHandler] failed to delete progress message after upload", {
-            error: errMsg,
-            progressMessageId: progress.message_id,
-          });
-        });
       }
       if (tenant.settings.featureFlags.duplicateLinks) {
         await storeLink({

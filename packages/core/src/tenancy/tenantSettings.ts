@@ -150,7 +150,7 @@ export function defaultTenantSettingsV1(): TenantSettingsV1 {
       progressUpdates: true,
       maxMediaGroupSize: 10,
       deleteOriginalMessage: true,
-      postTemplate: "<b>{author}</b> posted: Threads media ({count} items)",
+      postTemplate: "<b>{author}</b> <a href=\"{url}\">posted</a>:\n<b>{account}</b>\n{text}",
     },
     webmConversion: {
       mode: "standard",
