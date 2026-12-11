@@ -112,11 +112,15 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
         path: d.path,
       }));
 
-      const caption = truncateCaption(renderTemplate(tenant.settings.instagram.postTemplate, {
+      const template = tenant.settings.instagram.postTemplate;
+      const description = escapeHtml(post.description ?? "").trim();
+      const descriptionInline = template.includes("{description}");
+      const caption = truncateCaption(renderTemplate(template, {
         author,
         count: String(items.length),
         account: post.username ? `@${escapeHtml(post.username)}` : "",
-        description: escapeHtml(post.description ?? ""),
+        description: descriptionInline ? description : "",
+        url: post.url ?? `https://www.instagram.com/p/${shortcode}/`,
       })).trimEnd();
       // Remove progress before media so "Sending to chat..." never stays next to the album.
       if (progress) {
@@ -157,6 +161,18 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
             })) as any,
           )
         );
+      }
+
+      // Telegram albums carry one caption (on the first item); post the description below it.
+      if (description && !descriptionInline) {
+        await ctx.api.sendMessage(tenant.chatId, truncateCaption(description, 4096), {
+          parse_mode: "HTML",
+          link_preview_options: { is_disabled: true },
+        }).catch((sendErr: unknown) => {
+          logger.warn("[instagramHandler] failed to send post description", {
+            error: sendErr instanceof Error ? sendErr.message : String(sendErr),
+          });
+        });
       }
 
       if (tenant.settings.featureFlags.duplicateLinks) {

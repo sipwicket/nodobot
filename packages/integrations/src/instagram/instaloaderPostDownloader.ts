@@ -49,21 +49,24 @@ export type DownloadedPost = {
   username?: string;
   /** Post caption as written on Instagram. */
   description?: string;
+  /** Canonical URL of the post, as reported by gallery-dl. */
+  url?: string;
 };
 
 /** Reads the fields we need out of one gallery-dl metadata JSON file. */
-export function parsePostMetadata(json: string): { username?: string; description?: string } | null {
+export function parsePostMetadata(json: string): { username?: string; description?: string; url?: string } | null {
   try {
     const data = JSON.parse(json) as Record<string, unknown>;
     const username = typeof data.username === "string" && data.username ? data.username : undefined;
     const description = typeof data.description === "string" && data.description ? data.description : undefined;
-    return username || description ? { username, description } : null;
+    const url = typeof data.post_url === "string" && data.post_url ? data.post_url : undefined;
+    return username || description || url ? { username, description, url } : null;
   } catch {
     return null;
   }
 }
 
-async function readPostMetadata(root: string): Promise<{ username?: string; description?: string }> {
+async function readPostMetadata(root: string): Promise<{ username?: string; description?: string; url?: string }> {
   const files: string[] = [];
   async function walk(dir: string) {
     for await (const entry of Deno.readDir(dir)) {
