@@ -141,7 +141,7 @@ export function defaultTenantSettingsV1(): TenantSettingsV1 {
       progressUpdates: true,
       maxMediaGroupSize: 10,
       deleteOriginalMessage: true,
-      postTemplate: "<b>{author}</b> posted: Instagram media ({count} items)",
+      postTemplate: "<b>{author}</b> posted:\n<b>{account}</b>\n{description}",
     },
     threads: {
       preferNativeDownload: true,

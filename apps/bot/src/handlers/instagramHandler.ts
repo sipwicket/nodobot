@@ -14,6 +14,21 @@ import {
 } from "../telegramErrors.ts";
 import { InputFile } from "npm:grammy@1.36.0";
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/** Telegram rejects captions over 1024 characters. */
+function truncateCaption(text: string, max = 1024): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
+}
+
 export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
   const temp = new DenoTempFiles();
 
@@ -84,19 +99,25 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
       tempDir = await temp.createTempDir("nodobot-ig-");
       if (reporter) await reporter(`${generateProgressBar(2, 5)} Downloading media...`);
 
-      const downloaded = await igDownloader.downloadPost(shortcode, tempDir);
-      if (downloaded.length === 0) throw new Error("instagram: no media items");
+      const post = await igDownloader.downloadPost(shortcode, tempDir);
+      if (post.media.length === 0) throw new Error("instagram: no media items");
 
       logger.debug("[instagramHandler] gallery-dl download finished", {
-        itemCount: downloaded.length,
+        itemCount: post.media.length,
+        hasMetadata: Boolean(post.username || post.description),
       });
 
-      const items: { kind: "image" | "video"; path: string; caption?: string }[] = downloaded.map((d) => ({
+      const items: { kind: "image" | "video"; path: string; caption?: string }[] = post.media.map((d) => ({
         kind: d.kind,
         path: d.path,
       }));
 
-      const caption = renderTemplate(tenant.settings.instagram.postTemplate, { author, count: String(items.length) });
+      const caption = truncateCaption(renderTemplate(tenant.settings.instagram.postTemplate, {
+        author,
+        count: String(items.length),
+        account: post.username ? `@${escapeHtml(post.username)}` : "",
+        description: escapeHtml(post.description ?? ""),
+      })).trimEnd();
       // Remove progress before media so "Sending to chat..." never stays next to the album.
       if (progress) {
         await ctx.api.deleteMessage(tenant.chatId, progress.message_id).catch(() => { });
@@ -112,6 +133,19 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
           batchSize: batch.length,
           totalItems: items.length,
         });
+        if (batch.length === 1) {
+          // Telegram media groups need 2-10 items; a single item goes as photo/video.
+          const it = batch[0];
+          const file = new InputFile(it.path);
+          await withFloodWaitRetry(async () => {
+            if (it.kind === "video") {
+              await ctx.api.sendVideo(tenant.chatId, file, { caption: it.caption, parse_mode: "HTML" });
+            } else {
+              await ctx.api.sendPhoto(tenant.chatId, file, { caption: it.caption, parse_mode: "HTML" });
+            }
+          });
+          continue;
+        }
         await withFloodWaitRetry(() =>
           ctx.api.sendMediaGroup(
             tenant.chatId,

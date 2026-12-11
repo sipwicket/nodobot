@@ -41,6 +41,54 @@ function resolveCookiesPath(path: string): string {
   return `${cwd}/${p}`;
 }
 
+export type PostMedia = { path: string; kind: "image" | "video" };
+
+export type DownloadedPost = {
+  media: PostMedia[];
+  /** Post owner's Instagram handle, without the leading `@`. */
+  username?: string;
+  /** Post caption as written on Instagram. */
+  description?: string;
+};
+
+/** Reads the fields we need out of one gallery-dl metadata JSON file. */
+export function parsePostMetadata(json: string): { username?: string; description?: string } | null {
+  try {
+    const data = JSON.parse(json) as Record<string, unknown>;
+    const username = typeof data.username === "string" && data.username ? data.username : undefined;
+    const description = typeof data.description === "string" && data.description ? data.description : undefined;
+    return username || description ? { username, description } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readPostMetadata(root: string): Promise<{ username?: string; description?: string }> {
+  const files: string[] = [];
+  async function walk(dir: string) {
+    for await (const entry of Deno.readDir(dir)) {
+      const child = `${dir}/${entry.name}`;
+      if (entry.isDirectory) await walk(child);
+      else if (child.toLowerCase().endsWith(".json")) files.push(child);
+    }
+  }
+  try {
+    await walk(root);
+  } catch {
+    return {};
+  }
+  files.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  for (const file of files) {
+    try {
+      const meta = parsePostMetadata(await Deno.readTextFile(file));
+      if (meta) return meta;
+    } catch {
+      // fall through to the next file
+    }
+  }
+  return {};
+}
+
 const MEDIA_EXT_IMAGE = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 const MEDIA_EXT_VIDEO = new Set([".mp4", ".webm"]);
 
@@ -121,7 +169,7 @@ export class InstaloaderPostDownloader {
    * @param shortcode Post shortcode without a leading hyphen.
    * @param workDir Empty directory used as gallery-dl working directory (caller-owned).
    */
-  async downloadPost(shortcode: string, workDir: string): Promise<{ path: string; kind: "image" | "video" }[]> {
+  async downloadPost(shortcode: string, workDir: string): Promise<DownloadedPost> {
     const target = shortcode.trim();
     const postDir = `${workDir}/${target}`;
     const postUrl = `https://www.instagram.com/p/${target}/`;
@@ -132,6 +180,7 @@ export class InstaloaderPostDownloader {
     }
     args.push(
       "--quiet",
+      "--write-metadata",
       "--directory",
       postDir,
       "--retries",
@@ -160,7 +209,7 @@ export class InstaloaderPostDownloader {
     const errText = decodeErr(stderr);
 
     const media = await collectMediaUnder(postDir);
-    if (media.length > 0) return media;
+    if (media.length > 0) return { media, ...(await readPostMetadata(postDir)) };
 
     if (code !== 0) {
       throw new Error(
