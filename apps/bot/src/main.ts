@@ -2,7 +2,6 @@ import "https://deno.land/std@0.224.0/dotenv/load.ts";
 import { Bot, type MiddlewareFn } from "npm:grammy@1.36.0";
 import { redactSecrets } from "@shared/redact.ts";
 import { baseLogger } from "./logger.ts";
-import { denoFetch } from "./denoFetch.ts";
 import type { BotContext } from "./context.ts";
 import { isTransientNetworkError } from "./networkRetry.ts";
 import { tenantResolver } from "./middleware/tenant.ts";
@@ -32,13 +31,10 @@ if (!token) {
   Deno.exit(1);
 }
 
-// grammy is built for node-fetch; `denoFetch` adapts its non-standard request init.
-const bot = new Bot<BotContext>(token, {
-  client: {
-    // npm:grammy uses node-fetch; Deno's fetch handles TLS/timeouts more reliably.
-    fetch: denoFetch as typeof fetch,
-  },
-});
+// grammy ships its own node-fetch build, which works under Deno for both JSON
+// calls and multipart media uploads. Do not replace it: Deno's native fetch
+// rejects grammy's AbortSignal and cannot consume node `form-data` bodies.
+const bot = new Bot<BotContext>(token);
 
 bot.catch((err) => {
   const { error, ctx } = err;
