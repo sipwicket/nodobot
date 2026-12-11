@@ -104,6 +104,11 @@ export function extractInstagramShareToken(pathname: string): string | null {
   return /^\/share\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)?.[1] ?? null;
 }
 
+/** Instagram's oEmbed `html` field links to the canonical `/p|/reel/<shortcode>` URL. */
+export function extractShortcodeFromOEmbedHtml(html: string): string | null {
+  return /\/(?:p|reel)\/([A-Za-z0-9_-]+)/.exec(html)?.[1] ?? null;
+}
+
 export function extractShortcode(pathname: string): string | null {
   if (!pathname) return null;
   const cleanPath = pathname.replace(/^\/|\/$/g, "");

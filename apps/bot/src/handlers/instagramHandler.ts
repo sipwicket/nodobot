@@ -1,5 +1,5 @@
 import type { BotContext } from "../context.ts";
-import { DenoTempFiles, InstaloaderPostDownloader } from "@integrations/mod.ts";
+import { DenoTempFiles, InstaloaderPostDownloader, resolveInstagramShareShortcode } from "@integrations/mod.ts";
 import type { LinkCachePort } from "@core/contracts/cachePorts.ts";
 import { extractInstagramShareToken, extractShortcode, getInstagramPathname, fixInstagramUrl } from "@core/features/link/normalizers.ts";
 import { storeLink } from "@core/features/link/duplicateLinks.ts";
@@ -32,15 +32,17 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
     const pathname = getInstagramPathname(url);
     if (!pathname) return;
 
-    const shortcode = extractShortcode(pathname);
-    const shareToken = shortcode ? null : extractInstagramShareToken(pathname);
-    if (!shortcode && !shareToken) return;
+    let shortcode = extractShortcode(pathname);
+    if (!shortcode && extractInstagramShareToken(pathname)) {
+      shortcode = await resolveInstagramShareShortcode(url);
+      logger.info("[instagramHandler] resolved Instagram share link", { url, shortcode });
+    }
+    if (!shortcode) return;
 
     logger.info("[instagramHandler] Instagram download triggered", {
       url,
       pathname,
       shortcode,
-      shareToken,
     });
 
     const author = msg.from?.first_name ?? msg.from?.username ?? "Someone";
@@ -82,11 +84,7 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
       tempDir = await temp.createTempDir("nodobot-ig-");
       if (reporter) await reporter(`${generateProgressBar(2, 5)} Downloading media...`);
 
-      const downloaded = await igDownloader.downloadPost(
-        shortcode ?? shareToken!,
-        tempDir,
-        shareToken ? url : undefined,
-      );
+      const downloaded = await igDownloader.downloadPost(shortcode, tempDir);
       if (downloaded.length === 0) throw new Error("instagram: no media items");
 
       logger.debug("[instagramHandler] gallery-dl download finished", {
@@ -130,7 +128,7 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
       if (tenant.settings.featureFlags.duplicateLinks) {
         await storeLink({
           tenantId: tenant.tenantId,
-          url: fixInstagramUrl(pathname),
+          url,
           author,
           dateMs,
           cache: deps.linkCache,
