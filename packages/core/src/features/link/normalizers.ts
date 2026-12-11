@@ -96,11 +96,12 @@ export function fixInstagramUrl(
 }
 
 /**
- * `/share/<token>` links answer with a redirect to the canonical `/p/<shortcode>/`
- * (or `/reel/<shortcode>/`) URL, so the token itself is not a shortcode.
+ * `/share/<token>` links answer with a redirect (or a landing page, depending on
+ * the client's IP) to the actual post, so the token is not a shortcode. gallery-dl
+ * resolves the token itself when given the full URL.
  */
-export function isInstagramSharePath(pathname: string): boolean {
-  return /^\/share\/[A-Za-z0-9_-]+\/?$/.test(pathname);
+export function extractInstagramShareToken(pathname: string): string | null {
+  return /^\/share\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)?.[1] ?? null;
 }
 
 export function extractShortcode(pathname: string): string | null {

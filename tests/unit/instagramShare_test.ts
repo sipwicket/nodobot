@@ -1,12 +1,11 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { extractShortcode, isInstagramSharePath } from "@core/features/link/normalizers.ts";
+import { extractInstagramShareToken, extractShortcode } from "@core/features/link/normalizers.ts";
 
-Deno.test("isInstagramSharePath recognizes /share/<token> links", () => {
-  assertEquals(isInstagramSharePath("/share/BAX56XFADI"), true);
-  assertEquals(isInstagramSharePath("/share/BAX56XFADI/"), true);
-  assertEquals(isInstagramSharePath("/share/reel/BAX56XFADI"), false);
-  assertEquals(isInstagramSharePath("/p/DgxO6AnjcSJ/"), false);
-  assertEquals(isInstagramSharePath("/reel/DgxO6AnjcSJ/"), false);
+Deno.test("extractInstagramShareToken recognizes /share/<token> links", () => {
+  assertEquals(extractInstagramShareToken("/share/BAX56XFADI"), "BAX56XFADI");
+  assertEquals(extractInstagramShareToken("/share/_-UEuLzgK/"), "_-UEuLzgK");
+  assertEquals(extractInstagramShareToken("/share/reel/BAX56XFADI"), null);
+  assertEquals(extractInstagramShareToken("/p/DgxO6AnjcSJ/"), null);
 });
 
 Deno.test("share tokens are not shortcodes", () => {

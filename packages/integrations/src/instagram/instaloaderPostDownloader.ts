@@ -118,13 +118,14 @@ export class InstaloaderPostDownloader {
   }
 
   /**
-   * @param shortcode Post shortcode without a leading hyphen.
+   * @param shortcode Post shortcode without a leading hyphen; also used as the output folder name.
    * @param workDir Empty directory used as gallery-dl working directory (caller-owned).
+   * @param url Full post URL to download instead of the default `/p/<shortcode>/` (used for `/share/<token>` links).
    */
-  async downloadPost(shortcode: string, workDir: string): Promise<{ path: string; kind: "image" | "video" }[]> {
+  async downloadPost(shortcode: string, workDir: string, url?: string): Promise<{ path: string; kind: "image" | "video" }[]> {
     const target = shortcode.trim();
     const postDir = `${workDir}/${target}`;
-    const postUrl = `https://www.instagram.com/p/${target}/`;
+    const postUrl = url ?? `https://www.instagram.com/p/${target}/`;
 
     const args: string[] = [];
     if (this.#cookiesFile) {
