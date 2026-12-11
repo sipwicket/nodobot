@@ -2,6 +2,7 @@ import "https://deno.land/std@0.224.0/dotenv/load.ts";
 import { Bot, type MiddlewareFn } from "npm:grammy@1.36.0";
 import { redactSecrets } from "@shared/redact.ts";
 import { baseLogger } from "./logger.ts";
+import { denoFetch } from "./denoFetch.ts";
 import type { BotContext } from "./context.ts";
 import { isTransientNetworkError } from "./networkRetry.ts";
 import { tenantResolver } from "./middleware/tenant.ts";
@@ -31,10 +32,11 @@ if (!token) {
   Deno.exit(1);
 }
 
+// grammy is built for node-fetch; `denoFetch` adapts its non-standard request init.
 const bot = new Bot<BotContext>(token, {
   client: {
     // npm:grammy uses node-fetch; Deno's fetch handles TLS/timeouts more reliably.
-    fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
+    fetch: denoFetch as typeof fetch,
   },
 });
 
