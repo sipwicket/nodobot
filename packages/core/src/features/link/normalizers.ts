@@ -95,6 +95,14 @@ export function fixInstagramUrl(
   return `https://${fixerDomain}${pathname}`;
 }
 
+/**
+ * `/share/<token>` links answer with a redirect to the canonical `/p/<shortcode>/`
+ * (or `/reel/<shortcode>/`) URL, so the token itself is not a shortcode.
+ */
+export function isInstagramSharePath(pathname: string): boolean {
+  return /^\/share\/[A-Za-z0-9_-]+\/?$/.test(pathname);
+}
+
 export function extractShortcode(pathname: string): string | null {
   if (!pathname) return null;
   const cleanPath = pathname.replace(/^\/|\/$/g, "");

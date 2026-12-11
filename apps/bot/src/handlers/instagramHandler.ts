@@ -1,7 +1,7 @@
 import type { BotContext } from "../context.ts";
 import { DenoTempFiles, InstaloaderPostDownloader } from "@integrations/mod.ts";
 import type { LinkCachePort } from "@core/contracts/cachePorts.ts";
-import { extractShortcode, getInstagramPathname, fixInstagramUrl } from "@core/features/link/normalizers.ts";
+import { extractShortcode, getInstagramPathname, fixInstagramUrl, isInstagramSharePath } from "@core/features/link/normalizers.ts";
 import { storeLink } from "@core/features/link/duplicateLinks.ts";
 import { generateProgressBar } from "@shared/progressBar.ts";
 import { renderTemplate } from "@core/tenancy/tenantSettings.ts";
@@ -13,6 +13,23 @@ import {
   withFloodWaitRetry,
 } from "../telegramErrors.ts";
 import { InputFile } from "npm:grammy@1.36.0";
+
+/** Follows a `/share/<token>` redirect and returns the canonical pathname, e.g. `/p/DgxO6AnjcSJ/`. */
+async function resolveInstagramSharePath(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      method: "HEAD",
+      redirect: "manual",
+      headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:163.0) Gecko/20100101 Firefox/163.0" },
+    });
+    await res.body?.cancel();
+    const location = res.headers.get("location");
+    if (!location) return null;
+    return new URL(location, "https://www.instagram.com").pathname;
+  } catch {
+    return null;
+  }
+}
 
 export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
   const temp = new DenoTempFiles();
@@ -32,12 +49,24 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
     const pathname = getInstagramPathname(url);
     if (!pathname) return;
 
-    const shortcode = extractShortcode(pathname);
+    let shortcode = extractShortcode(pathname);
+    let postPathname = pathname;
+    if (!shortcode && isInstagramSharePath(pathname)) {
+      const resolved = await resolveInstagramSharePath(url);
+      if (resolved) {
+        postPathname = resolved;
+        shortcode = extractShortcode(resolved);
+      }
+      logger.info("[instagramHandler] resolved Instagram share link", {
+        url,
+        resolvedPathname: postPathname,
+      });
+    }
     if (!shortcode) return;
 
     logger.info("[instagramHandler] Instagram download triggered", {
       url,
-      pathname,
+      pathname: postPathname,
       shortcode,
     });
 
@@ -124,7 +153,7 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
       if (tenant.settings.featureFlags.duplicateLinks) {
         await storeLink({
           tenantId: tenant.tenantId,
-          url,
+          url: fixInstagramUrl(postPathname),
           author,
           dateMs,
           cache: deps.linkCache,
@@ -149,7 +178,7 @@ export function createInstagramHandler(deps: { linkCache: LinkCachePort }) {
 
       // URL fixer is only a fallback for download failures, not Telegram send/rate-limit errors.
       if (!isTelegramSendError && tenant.settings.featureFlags.instagramFallbackFix) {
-        const fixed = fixInstagramUrl(pathname, tenant.settings.instagram.fallbackFixDomain);
+        const fixed = fixInstagramUrl(postPathname, tenant.settings.instagram.fallbackFixDomain);
         await ctx.api.sendMessage(tenant.chatId, `<b>${author}</b> posted:\n${fixed}`, { parse_mode: "HTML" }).catch(() => { });
       } else {
         const userMessage = describeMediaPostFailure(e, "Instagram");
