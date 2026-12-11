@@ -1,4 +1,5 @@
 import { DenoHttpDownloader } from "../http/denoDownload.ts";
+import { fetchThreadsEmbedPost } from "./threadsEmbed.ts";
 
 const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 const VIDEO_EXT = new Set([".mp4", ".webm", ".mov"]);
@@ -769,6 +770,16 @@ export class ThreadsPostDownloader {
       return [...videos, ...images];
     };
 
+    // Public embed page: server-rendered, no login, media in post order.
+    try {
+      const embed = await fetchThreadsEmbedPost(url, { timeoutMs: this.#requestTimeoutMs });
+      if (embed && embed.media.length > 0) {
+        return embed.media.map((candidate) => candidate.url);
+      }
+    } catch {
+      // Fall through to the legacy browser/static extraction paths.
+    }
+
     if (!this.#enableBrowserFallback) {
       return await pickStaticCandidates();
     }
@@ -812,6 +823,12 @@ export class ThreadsPostDownloader {
   }
 
   async extractPostText(url: string): Promise<string | null> {
+    try {
+      const embed = await fetchThreadsEmbedPost(url, { timeoutMs: this.#requestTimeoutMs });
+      if (embed?.text) return embed.text;
+    } catch {
+      // Fall through to the legacy extraction paths.
+    }
     if (this.#enableBrowserFallback) {
       try {
         const browserText = await this.#extractPostTextFromBrowser(url);
